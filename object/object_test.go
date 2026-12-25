@@ -30,6 +30,41 @@ func TestStringMapKey(t *testing.T) {
 	}
 }
 
+func TestMapStorageTransitionsAndHashability(t *testing.T) {
+	m := object.NewMap()
+	for i := 1; i <= object.MaxSmallMap; i++ {
+		value := object.Integer{Value: int64(i)}
+		m = m.Set(value, value)
+	}
+	if _, ok := m.(object.SmallMap); !ok || !object.Hashable(m) {
+		t.Fatalf("map at the small-map limit is %T, hashable = %v", m, object.Hashable(m))
+	}
+
+	last := object.Integer{Value: int64(object.MaxSmallMap + 1)}
+	big := m.Set(last, last)
+	if _, ok := big.(*object.BigMap); !ok || object.Hashable(big) {
+		t.Fatalf("map above the small-map limit is %T, hashable = %v", big, object.Hashable(big))
+	}
+	if value, ok := big.Get(last); !ok || value != last {
+		t.Fatalf("new entry after growing = %v, %v", value, ok)
+	}
+	if _, ok := m.Get(last); ok {
+		t.Fatal("growing the map modified the original small map")
+	}
+
+	rest := big.Rest()
+	if _, ok := rest.(object.SmallMap); !ok || !object.Hashable(rest) {
+		t.Fatalf("rest at the small-map limit is %T, hashable = %v", rest, object.Hashable(rest))
+	}
+	shrunk := rest.(object.SmallMap)
+	if value, ok := shrunk.Get(last); !ok || value != last {
+		t.Fatalf("last entry after shrinking = %v, %v", value, ok)
+	}
+	if _, ok := shrunk.Get(object.Integer{Value: 1}); ok {
+		t.Fatal("rest kept the first entry")
+	}
+}
+
 func TestExtensionUsage(t *testing.T) {
 	cmd := object.Extension{
 		Name: "cmdname",
